@@ -1,0 +1,80 @@
+services:
+  kafka:
+    image: bitnami/kafka:latest
+    container_name: ms_kafka
+    hostname: kafka
+    restart: unless-stopped
+    ports:
+      - "9092:9092"   # Internal broker listener
+      - "9094:9094"   # External client listener
+    volumes:
+      - kafka_data:/bitnami/kafka
+    environment:
+      # Modern single-node KRaft mode
+      KAFKA_ENABLE_KRAFT: "yes"
+      KAFKA_CFG_NODE_ID: 0
+      KAFKA_CFG_PROCESS_ROLES: "broker,controller"
+      KAFKA_CFG_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CFG_CONTROLLER_QUORUM_VOTERS: "0@kafka:9093"
+
+      # Listeners
+      KAFKA_CFG_LISTENERS: "PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094"
+      KAFKA_CFG_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094"
+      KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT"
+
+      # Enterprise-like sensible defaults
+      KAFKA_CFG_AUTO_CREATE_TOPICS_ENABLE: "true"           # Disable in enterprise
+      KAFKA_CFG_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_CFG_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_CFG_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_CFG_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_CFG_MIN_INSYNC_REPLICAS: 1
+
+      # Bitnami requirement
+      ALLOW_PLAINTEXT_LISTENER: "yes"
+
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 20s
+      timeout: 10s
+      retries: 8
+      start_period: 30s
+
+  schema-registry:
+    image: confluentinc/cp-schema-registry:8.1.0
+    container_name: ms_schema_registry
+    hostname: schema-registry
+    restart: unless-stopped
+    depends_on:
+      - kafka
+    ports:
+      - "8081:8081"
+    environment:
+      # Core settings
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_LISTENERS: "http://0.0.0.0:8081"
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: "PLAINTEXT://kafka:9092"
+
+      # Enterprise-style compatibility mode
+      SCHEMA_REGISTRY_AVRO_COMPATIBILITY_LEVEL: BACKWARD
+
+    # Enterprise-friendly: hard dependency wait until Kafka is actually reachable
+    entrypoint: [
+      "bash",
+      "-c",
+      "echo 'Waiting for kafka:9092...'; \
+       until (echo > /dev/tcp/kafka/9092) >/dev/null 2>&1; do sleep 2; done; \
+       echo 'Kafka reachable, starting Schema Registry'; \
+       exec /etc/confluent/docker/run"
+    ]
+
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/subjects"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  kafka_data:
+  schema_data:

@@ -1,0 +1,23 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: order-service
+
+  kafka:
+    bootstrap-servers: localhost:9094
+
+    producer:
+      # Serializers
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: io.confluent.kafka.serializers.KafkaAvroSerializer
+      # Reliability (prevents data loss and duplicates)
+      acks: all
+      properties:
+        # Prevent duplicate messages
+        enable.idempotence: true
+        # Schema Registry
+        schema.registry.url: http://localhost:8081
+        # Multiple event types per topic
+        value.subject.name.strategy: io.confluent.kafka.serializers.subject.RecordNameStrategy
